@@ -1,5 +1,5 @@
 from django import forms
-from .models import Ticket, Machine
+from .models import Ticket, Machine, SUPPORT_CATEGORIES
 from .permissions import technicians
 
 
@@ -15,9 +15,20 @@ class TicketForm(forms.ModelForm):
         model = Ticket
         fields = ["category", "subcategory", "description", "urgency", "mode", "machines"]
         widgets = {"description": forms.Textarea(attrs={"rows": 5})}
+        help_texts = {"urgency": "Define os prazos de SLA. O técnico pode ajustar na triagem."}
+
+    def __init__(self, *args, technician=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if technician and type(self) is TicketForm:
+            self.fields["repeat_weekly"] = forms.BooleanField(
+                label="Repetir toda segunda-feira (tarefa semanal)", required=False,
+                help_text="Só para tarefas. Um ticket novo é criado toda segunda; o da semana anterior, "
+                          "se não concluído, é fechado como não realizado.")
 
     def clean(self):
         data = super().clean()
+        if data.get("repeat_weekly") and data.get("category") in SUPPORT_CATEGORIES:
+            self.add_error("repeat_weekly", "A repetição semanal vale só para tarefas, não para suporte.")
         mode, machines = data.get("mode"), data.get("machines")
         if machines is None:
             return data
@@ -41,7 +52,7 @@ class AttendanceForm(forms.ModelForm):
         model = Ticket
         fields = ["status", "urgency", "responsible", "due_date"]
         widgets = {"due_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
-        labels = {"responsible": "Responsável"}
+        labels = {"responsible": "Responsável", "urgency": "Prioridade"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -52,6 +63,12 @@ class MessageForm(forms.Form):
     text = forms.CharField(label="Nova observação / resposta", max_length=10000,
                            widget=forms.Textarea(attrs={"rows": 4}))
 
+    def __init__(self, *args, technician=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if technician:
+            self.fields["internal"] = forms.BooleanField(
+                label="Nota interna (o solicitante não vê)", required=False)
+
 
 class EditTicketForm(TicketForm):
     version = forms.IntegerField(widget=forms.HiddenInput)
@@ -59,10 +76,13 @@ class EditTicketForm(TicketForm):
     class Meta(TicketForm.Meta):
         fields = ["category", "subcategory", "description", "urgency", "mode", "machines"]
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, *args, technician=False, **kwargs):
+        super().__init__(*args, technician=technician, **kwargs)
         # Equipamentos antigos continuam editáveis mesmo quando desativados no catálogo.
         self.fields["machines"].queryset = Machine.objects.all()
+        if not technician:
+            # A prioridade define o SLA: o solicitante escolhe ao abrir; depois, só o técnico altera.
+            del self.fields["urgency"]
 
 
 class AttachmentForm(forms.Form):

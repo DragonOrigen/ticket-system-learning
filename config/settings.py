@@ -1,5 +1,7 @@
 """Configuração local por padrão. Consulte o README antes de publicar."""
 import os
+import sys
+from datetime import time
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
@@ -29,12 +31,14 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "tickets.automation.AutomationMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "DIRS": [BASE_DIR / "templates"],
               "APP_DIRS": True, "OPTIONS": {"context_processors": [
                   "django.template.context_processors.request", "django.contrib.auth.context_processors.auth",
-                  "django.contrib.messages.context_processors.messages"]}}]
+                  "django.contrib.messages.context_processors.messages",
+                  "tickets.context_processors.roles"]}}]
 WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3", "OPTIONS": {"timeout": 20}}}
 AUTH_PASSWORD_VALIDATORS = [
@@ -63,3 +67,12 @@ CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = not DEBUG
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+
+# --- SLA ---
+# Expediente usado para contar horas úteis (0 = segunda ... 6 = domingo). Feriados: cadastre em /admin/.
+SLA_BUSINESS_DAYS = (0, 1, 2, 3, 4, 5)  # segunda a sábado
+SLA_DAY_START = time(8, 0)
+SLA_DAY_END = time(21, 0)
+# Verificação automática de SLA e tarefas semanais durante o uso do sistema (segundos entre execuções).
+SLA_PROCESS_INTERVAL = 300
+SLA_AUTO_PROCESS = os.environ.get("TICKETS_AUTO_PROCESS", "1") == "1" and sys.argv[1:2] != ["test"]

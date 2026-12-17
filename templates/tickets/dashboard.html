@@ -8,6 +8,7 @@
     {% endfor %}
 </nav>
 <section class="cards"><div class="card"><b>{{ total }}</b>Total</div><div class="card"><b>{{ opened }}</b>Em aberto</div><div class="card"><b>{{ waiting }}</b>Aguardando resposta</div><div class="card"><b>{{ closed }}</b>Concluídos</div></section>
+<section class="cards" aria-label="SLA dos chamados abertos"><div class="card sla-violado"><b>{{ sla_breached }}</b>SLA violado</div><div class="card sla-risco"><b>{{ sla_risk }}</b>SLA em risco</div><div class="card"><b>{{ sla_paused }}</b>SLA pausado</div><div class="card"><b>{{ sla_ok }}</b>No prazo</div></section>
 <div class="actions"><a class="btn secondary" href="{% url 'support_list' %}">Consultar suporte</a><a class="btn secondary" href="{% url 'task_list' %}">Consultar tarefas</a><a class="btn secondary" href="{% url 'ticket_create' %}">Abrir chamado</a></div>
 <section class="kanban-section" aria-labelledby="kanban-title">
     <h3 id="kanban-title">Quadro de tickets</h3>
@@ -24,13 +25,13 @@
                     <span>{{ ticket.description|truncatechars:140 }}</span>
                 </a>
                 <p class="kanban-badges"><span class="badge urgency-{{ ticket.urgency }}">{{ ticket.get_urgency_display }}</span>
-                    <span>{{ ticket.get_status_display }}</span></p>
+                    <span>{{ ticket.get_status_display }}</span> {% include 'tickets/sla_badge.html' %}</p>
                 <details class="kanban-info">
                     <summary>Informações</summary>
                     <dl>
                         <dt>Solicitante</dt><dd>{{ ticket.requester.get_full_name|default:ticket.requester.username }}</dd>
                         <dt>Responsável</dt><dd>{% if ticket.responsible %}{{ ticket.responsible.get_full_name|default:ticket.responsible.username }}{% else %}Não atribuído{% endif %}</dd>
-                        <dt>Prazo</dt><dd>{{ ticket.due_date|date:"d/m/Y"|default:"Não definido" }}{% if ticket.overdue %} · Em atraso{% endif %}</dd>
+                        <dt>Prazo</dt><dd>{% if ticket.next_deadline %}{{ ticket.next_deadline|date:"d/m/Y H:i" }}{% else %}Não definido{% endif %}{% if ticket.overdue %} · Em atraso{% endif %}</dd>
                         <dt>Categoria</dt><dd>{{ ticket.get_category_display }}</dd>
                         <dt>Subcategoria</dt><dd>{{ ticket.get_subcategory_display|default:"Sem subcategoria" }}</dd>
                         <dt>Máquinas</dt><dd>{% if ticket.all_machines %}Todas{% else %}{% for machine in ticket.machines.all %}{{ machine }}{% if not forloop.last %}; {% endif %}{% empty %}Sem equipamento{% endfor %}{% endif %}</dd>
@@ -46,8 +47,8 @@
 </section>
 <script src="{% static 'kanban.js' %}" defer></script>
 {% if technician %}
-<section class="panel"><h3>O que atender primeiro</h3><p>Até 10 chamados abertos: urgência primeiro; na mesma urgência, os sem responsável; depois os mais antigos.</p>
-{% for ticket in priority %}<p><a href="{% url 'ticket_detail' ticket.pk %}">{{ ticket.code }}</a> — {{ ticket.description|truncatechars:90 }} — {{ ticket.get_urgency_display }} — {{ ticket.responsible|default:'Sem responsável' }}</p>{% empty %}<p>Nenhum chamado pendente.</p>{% endfor %}</section>
+<section class="panel"><h3>O que atender primeiro</h3><p>Até 10 chamados abertos: SLA violado primeiro; depois o prazo que vence antes; no empate, prioridade, sem responsável e mais antigo.</p>
+{% for ticket in priority %}<p><a href="{% url 'ticket_detail' ticket.pk %}">{{ ticket.code }}</a> — {{ ticket.description|truncatechars:90 }} — {{ ticket.get_urgency_display }} — {{ ticket.responsible|default:'Sem responsável' }} — {% include 'tickets/sla_badge.html' %}</p>{% empty %}<p>Nenhum chamado pendente.</p>{% endfor %}</section>
 <section class="panel"><h3>Casos fora do padrão (outliers operacionais)</h3><p>Alertas por regras de acompanhamento, sem análise estatística. Apenas chamados abertos.</p>
 {% for alert in alerts %}<p><a href="{% url 'ticket_detail' alert.ticket.pk %}">{{ alert.ticket.code }}</a> — {{ alert.ticket.description|truncatechars:90 }}<br>{{ alert.reasons|join:' · ' }}</p>{% empty %}<p>Nenhum alerta pelos critérios atuais.</p>{% endfor %}</section>
 {% endif %}

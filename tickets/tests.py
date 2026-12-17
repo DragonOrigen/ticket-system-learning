@@ -333,13 +333,13 @@ class SpreadsheetTests(TestCase):
 
 
 class ManualTasksTests(TestCase):
-    def test_weekly_ui_and_command_removed(self):
+    def test_requester_form_has_no_weekly_option_and_old_command_gone(self):
         from django.core.management import get_commands
         from .forms import TicketForm
         self.assertNotIn("repeat_weekly", TicketForm().fields)
         self.assertNotIn("processar_recorrencias", get_commands())
 
-    def test_old_weekly_parameter_creates_only_manual_ticket(self):
+    def test_requester_cannot_create_weekly_task(self):
         user = get_user_model().objects.create_user("manual")
         self.client.force_login(user)
         response = self.client.post("/tickets/novo/", {"description": "Manutenção", "category": "manutencao",

@@ -410,3 +410,22 @@ input[type=checkbox] { min-height: auto; accent-color: var(--botao); }
 .overdue { background: var(--fundo-erro); color: var(--texto-erro); }
 .filters { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
 @media(max-width:550px) { .filters { grid-template-columns: 1fr; } }
+
+/* --- SLA --- */
+.badge.sla { font-weight: 600 }
+.badge.sla-ok, .badge.sla-cumprido { background: var(--fundo-sucesso); color: var(--texto-sucesso) }
+.badge.sla-violado { background: var(--fundo-erro); color: var(--texto-erro) }
+.badge.sla-risco { background: #fef3c7; color: #92400e }
+.badge.sla-pausado { background: var(--fundo-etiqueta); color: var(--texto-secundario) }
+.badge.sla-sem { background: var(--fundo-suave); color: var(--texto-secundario) }
+:root[data-tema="escuro"] .badge.sla-risco { background: #4a3a12; color: #fde68a }
+.sla-due { display: block; white-space: nowrap; margin-top: 3px }
+.sla-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px }
+.sla-grid div { background: var(--fundo-suave); border-radius: 8px; padding: 10px 12px }
+.sla-grid dt { font-size: 13px; color: var(--texto-secundario) }
+.sla-grid dd { margin: 4px 0 0; font-weight: 600 }
+.card.sla-violado b { color: var(--texto-erro) }
+.card.sla-risco b { color: #b45309 }
+article.internal-note { border-left: 4px solid #d97706; background: var(--fundo-suave) }
+.internal-tag { font-size: 12px; background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 5px }
+:root[data-tema="escuro"] .internal-tag { background: #4a3a12; color: #fde68a }

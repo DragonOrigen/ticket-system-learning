@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="bar"><h2>Tarefas semanais</h2><a class="btn" href="{% url 'ticket_create' %}?area=tasks">+ Nova tarefa</a></div>
+<p>Toda segunda-feira cada tarefa ativa gera um ticket novo, com prazo até sábado às 21h. Se a ocorrência da semana anterior não foi concluída, ela é fechada como <b>não realizada</b> e conta como SLA violado. Para criar uma, abra um ticket de tarefa e marque “Repetir toda segunda-feira”. Responsável, máquinas e texto podem ser ajustados em Administração › Tarefas semanais.</p>
+<div class="scroll"><table class="ticket-table"><thead><tr><th>Tarefa</th><th>Categoria</th><th>Prioridade</th><th>Responsável</th><th>Semana de {{ monday|date:'d/m' }}</th><th>Concluídas</th><th>Não realizadas</th><th>Situação</th></tr></thead><tbody>
+{% for row in rows %}<tr>
+<td class="description-cell">{{ row.task.description|truncatechars:120 }}</td>
+<td>{{ row.task.get_category_display }}</td><td>{{ row.task.get_urgency_display }}</td>
+<td>{{ row.task.responsible|default:'Sem responsável' }}</td>
+<td>{% if row.current %}<a href="{% url 'ticket_detail' row.current.pk %}">{{ row.current.code }}</a> · {{ row.current.get_status_display }}{% elif row.task.active %}Será gerada na próxima verificação{% else %}—{% endif %}</td>
+<td>{{ row.done }}</td><td>{{ row.missed }}</td>
+<td><form method="post">{% csrf_token %}<input type="hidden" name="task_id" value="{{ row.task.pk }}"><input type="hidden" name="active" value="{% if row.task.active %}0{% else %}1{% endif %}"><button class="secondary">{% if row.task.active %}Pausar{% else %}Reativar{% endif %}</button></form>{% if not row.task.active %}<span class="muted">Pausada</span>{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="8">Nenhuma tarefa semanal cadastrada.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

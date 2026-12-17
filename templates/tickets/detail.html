@@ -1,16 +1,31 @@
 {% extends 'base.html' %}
 {% block content %}
-<h2>{{ ticket.code }} — {{ ticket.get_status_display }}</h2>
-<div class="actions"><a class="btn" href="{% url 'ticket_edit' ticket.pk %}">Editar ticket</a><a class="btn secondary" href="{% url 'ticket_list' %}">Voltar à lista</a>{% if user.is_superuser %}<a class="btn danger-outline" href="{% url 'ticket_delete' ticket.pk %}">Mover para a lixeira</a>{% endif %}</div>
+<h2>{{ ticket.code }} — {{ ticket.get_status_display }} {% include 'tickets/sla_badge.html' %}</h2>
+<div class="actions">{% if ticket.is_open or technician %}<a class="btn" href="{% url 'ticket_edit' ticket.pk %}">Editar ticket</a>{% endif %}<a class="btn secondary" href="{% url 'ticket_list' %}">Voltar à lista</a>{% if can_reopen %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="reopen"><button class="secondary">Reabrir ticket</button></form>{% endif %}{% if user.is_superuser %}<a class="btn danger-outline" href="{% url 'ticket_delete' ticket.pk %}">Mover para a lixeira</a>{% endif %}</div>
 <p>Solicitante: {{ ticket.requester.get_full_name|default:ticket.requester.username }} · Responsável: {% if ticket.responsible %}{{ ticket.responsible.get_full_name|default:ticket.responsible.username }}{% else %}Não atribuído{% endif %}</p>
 <p>Abertura: {{ ticket.created_at|date:'d/m/Y H:i' }} · Atualização: {{ ticket.updated_at|date:'d/m/Y H:i' }}</p>
 {% if ticket.completed_at %}<p>Conclusão: {{ ticket.completed_at|date:'d/m/Y H:i' }}</p>{% endif %}
 <p>Categoria: {{ ticket.get_category_display }}</p>
 <p>Subcategoria: {{ ticket.get_subcategory_display|default:"Sem subcategoria" }}</p>
-<p>Prazo: {{ ticket.due_date|date:"d/m/Y"|default:"Não definido" }} {% if ticket.overdue %}<span class="badge overdue">Em atraso</span>{% endif %}</p>
-<p>Urgência: {{ ticket.get_urgency_display }}</p>
+<p>Prioridade: {{ ticket.get_urgency_display }}</p>
+{% if ticket.due_date %}<p>Prazo combinado: {{ ticket.due_date|date:"d/m/Y" }} {% if ticket.overdue %}<span class="badge overdue">Em atraso</span>{% endif %}</p>{% endif %}
 <p>Máquinas: {% if ticket.all_machines %}Todas{% else %}{% for machine in ticket.machines.all %}{{ machine }}{% if not forloop.last %}; {% endif %}{% empty %}Sem equipamento{% endfor %}{% endif %}</p>
 <div class="panel message">{{ ticket.description }}</div>
+
+<section class="panel"><h3>SLA</h3>
+{% if ticket.sla_state == 'sem' %}<p class="muted">Este ticket não tem SLA. Tarefas avulsas só têm prazo se um técnico definir o prazo combinado.</p>{% else %}
+<dl class="sla-grid">
+    {% if ticket.response_due_at %}<div><dt>Primeira resposta até</dt><dd>{{ ticket.response_due_at|date:'d/m/Y H:i' }}</dd></div>
+    <div><dt>Primeira resposta</dt><dd>{% if ticket.first_response_at %}{{ ticket.first_response_at|date:'d/m/Y H:i' }}{% if ticket.response_breached %} · fora do prazo{% else %} · no prazo{% endif %}{% else %}Aguardando técnico{% endif %}</dd></div>{% endif %}
+    {% if ticket.resolution_due_at %}<div><dt>Resolução até</dt><dd>{{ ticket.resolution_due_at|date:'d/m/Y H:i' }}{% if ticket.sla_state == 'pausado' %} (será estendido){% endif %}</dd></div>{% endif %}
+    {% if ticket.sla_paused_since %}<div><dt>Pausado desde</dt><dd>{{ ticket.sla_paused_since|date:'d/m/Y H:i' }}</dd></div>{% endif %}
+    {% if ticket.sla_paused_minutes %}<div><dt>Tempo pausado</dt><dd>{{ ticket.sla_paused_minutes }} min úteis</dd></div>{% endif %}
+    {% if ticket.reopen_count %}<div><dt>Reaberturas</dt><dd>{{ ticket.reopen_count }}</dd></div>{% endif %}
+    {% if ticket.recurring_task %}<div><dt>Tarefa semanal</dt><dd>Semana de {{ ticket.week_start|date:'d/m/Y' }}{% if ticket.missed %} · não realizada{% endif %}</dd></div>{% endif %}
+</dl>
+<p class="muted">Prazos em horas úteis. Em “Aguardando Resposta” o relógio de resolução fica pausado e volta quando o solicitante responde.</p>{% endif %}
+</section>
+
 {% if technician %}<section class="panel"><h3>Atendimento</h3>
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="attendance">{{ attendance.as_p }}<button>Salvar atendimento</button></form></section>{% endif %}
 {% if ticket.spreadsheet_import %}
@@ -27,9 +42,10 @@
 {% endif %}
 <section class="panel"><h3>Anexos</h3><p>Até 10 anexos por ticket, de até 5 MB cada. PNG, JPG ou PDF. Acesso restrito a quem pode ver o ticket.</p>{% for attachment in attachments %}<p><a class="btn secondary" href="{% url 'attachment_download' attachment.pk %}">{{ attachment.name }}</a> · {{ attachment.size|filesizeformat }}</p>{% empty %}<p>Nenhum anexo.</p>{% endfor %}<form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="attachment">{{ attachment_form.as_p }}<button>Enviar anexo</button></form></section>
 <h3>Observações e respostas</h3>
-{% for message in ticket.messages.all %}<article class="panel"><b>{{ message.author }}</b> · {{ message.created_at|date:'d/m/Y H:i' }}<p class="message">{{ message.text }}</p></article>{% empty %}<p>Sem mensagens.</p>{% endfor %}
+{% for message in ticket_messages %}<article class="panel{% if message.internal %} internal-note{% endif %}"><b>{{ message.author }}</b> · {{ message.created_at|date:'d/m/Y H:i' }}{% if message.internal %} <span class="internal-tag">Nota interna</span>{% endif %}<p class="message">{{ message.text }}</p></article>{% empty %}<p>Sem mensagens.</p>{% endfor %}
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="message">{{ note.as_p }}<button>Enviar mensagem</button></form>
 <details class="panel"><summary>Histórico de alterações</summary>
-{% for event in ticket.events.all %}<p>{{ event.created_at|date:'d/m/Y H:i' }} · {{ event.author }} · {{ event.text }}</p>{% endfor %}
+{% if status_changes %}<h4>Linha do tempo de status</h4>{% for change in status_changes %}<p>{{ change.created_at|date:'d/m/Y H:i' }} · {{ change.author|default:'Sistema' }} · {{ change.from_status }} → {{ change.to_status }}</p>{% endfor %}<h4>Eventos</h4>{% endif %}
+{% for event in ticket.events.all %}<p>{{ event.created_at|date:'d/m/Y H:i' }} · {{ event.author|default:'Sistema' }} · {{ event.text }}</p>{% endfor %}
 </details>
 {% endblock %}

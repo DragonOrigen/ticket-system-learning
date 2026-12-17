@@ -1,0 +1,1 @@
+<span class="badge sla sla-{{ ticket.sla_state }}">{{ ticket.sla_label }}</span>{% if ticket.is_open and ticket.next_deadline and ticket.sla_state != 'pausado' %}<small class="muted sla-due"> vence {{ ticket.next_deadline|date:'d/m H:i' }}</small>{% endif %}

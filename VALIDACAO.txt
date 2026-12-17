@@ -1,6 +1,6 @@
-VALIDAÇÃO
-49 testes aprovados em SQLite e 54 em PostgreSQL 17.11.
-Migrações e modelos conferidos; collectstatic de produção executado com sucesso.
-Inclui controles de acesso, CSRF, lixeira/restauração/exclusão, anexos e limites,
-notificações, prazos, relatórios, ordenação e paginação.
-Não houve deploy na conta do usuário nem teste visual completo em navegador nesta atualização.
+VALIDAÇÃO — atualização SLA
+63 testes aprovados em SQLite (49 anteriores + 14 novos de SLA, horas úteis e tarefas semanais).
+Expediente: segunda a sábado, 8h–21h. Migração 0011 converte as metas em dias (1 dia útil = 13 h).
+Migração testada sobre banco existente com tickets abertos, aguardando e fechados.
+Telas conferidas no navegador: dashboard, lista de suporte, detalhe, tarefas semanais e relatórios.
+Não testado nesta atualização: PostgreSQL e Windows (o código não usa nada específico de plataforma).

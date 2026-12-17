@@ -7,6 +7,7 @@ urlpatterns = [
     path("anexos/<int:pk>/", extras.download, name="attachment_download"),
     path("notificacoes/", extras.notifications, name="notifications"),
     path("relatorios/", extras.reports, name="reports"),
+    path("tarefas-semanais/", extras.weekly_tasks, name="weekly_tasks"),
     path("tickets/<int:pk>/excluir/", extras.ticket_trash, name="ticket_delete"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("suporte/", views.ticket_list, {"area": "support"}, name="support_list"),

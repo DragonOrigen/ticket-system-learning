@@ -1,5 +1,12 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
+
+# Fonte única dos grupos de status/categorias usados em todo o sistema.
+SUPPORT_CATEGORIES = ("hardware", "suporte", "falha_software")
+CLOSED_STATUSES = ("resolvido", "fechado")
+PAUSED_STATUSES = ("aguardando",)
+PRIORITY_ORDER = ("critica", "alta", "media", "baixa")
 
 
 class Machine(models.Model):
@@ -55,7 +62,8 @@ class Ticket(models.Model):
     description = models.TextField("descrição", max_length=10000)
     requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="requests")
     responsible = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="assignments", null=True, blank=True)
-    urgency = models.CharField("urgência", max_length=10, choices=Urgency.choices, default=Urgency.MEDIUM)
+    # O campo continua se chamando "urgency" por compatibilidade; na tela é a prioridade do SLA.
+    urgency = models.CharField("prioridade", max_length=10, choices=Urgency.choices, default=Urgency.MEDIUM)
     status = models.CharField("status", max_length=12, choices=Status.choices, default=Status.NEW)
     all_machines = models.BooleanField(default=False)
     machines = models.ManyToManyField(Machine, blank=True)
@@ -63,20 +71,34 @@ class Ticket(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
-    due_date = models.DateField("prazo de atendimento", null=True, blank=True)
+    due_date = models.DateField("prazo combinado", null=True, blank=True,
+                                help_text="Opcional. Substitui o prazo de resolução calculado pelo SLA.")
     deleted_at = models.DateTimeField(null=True, blank=True)
     deleted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                    on_delete=models.SET_NULL, related_name="trashed_tickets")
 
-    @property
-    def overdue(self):
-        from django.utils import timezone
-        return bool(self.due_date and self.due_date < timezone.localdate()
-                    and self.status not in ("resolvido", "fechado") and not self.deleted_at)
+    # --- SLA ---
+    sla_start = models.DateTimeField(null=True, blank=True)
+    response_due_at = models.DateTimeField(null=True, blank=True)
+    resolution_due_at = models.DateTimeField(null=True, blank=True)
+    first_response_at = models.DateTimeField(null=True, blank=True)
+    sla_paused_since = models.DateTimeField(null=True, blank=True)
+    sla_paused_minutes = models.PositiveIntegerField(default=0)
+    response_breached = models.BooleanField(default=False)
+    resolution_breached = models.BooleanField(default=False)
+    sla_warned = models.BooleanField(default=False)
+    reopen_count = models.PositiveIntegerField(default=0)
 
+    # --- Tarefa semanal ---
+    recurring_task = models.ForeignKey("RecurringTask", null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name="occurrences")
+    week_start = models.DateField(null=True, blank=True)
+    missed = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["recurring_task", "week_start"],
+                                               name="unique_weekly_occurrence_v2")]
 
     @property
     def code(self):
@@ -85,11 +107,61 @@ class Ticket(models.Model):
     def __str__(self):
         return self.code
 
+    @property
+    def is_open(self):
+        return self.status not in CLOSED_STATUSES
+
+    @property
+    def is_support(self):
+        return self.category in SUPPORT_CATEGORIES
+
+    @property
+    def sla_state(self):
+        """Estado do SLA para exibição: sem, cumprido, violado, pausado, risco ou ok."""
+        if not self.response_due_at and not self.resolution_due_at:
+            return "sem"
+        now = timezone.now()
+        if not self.is_open:
+            return "violado" if (self.response_breached or self.resolution_breached) else "cumprido"
+        if self.response_breached or self.resolution_breached:
+            return "violado"
+        if self.response_due_at and not self.first_response_at and now > self.response_due_at:
+            return "violado"
+        if self.status in PAUSED_STATUSES and self.sla_paused_since:
+            return "pausado"
+        if self.resolution_due_at and now > self.resolution_due_at:
+            return "violado"
+        deadline = self.next_deadline
+        if self.sla_warned or (deadline and self.sla_start and deadline > self.sla_start and
+                               (deadline - now) <= (deadline - self.sla_start) * 0.25):
+            return "risco"
+        return "ok"
+
+    @property
+    def next_deadline(self):
+        if self.response_due_at and not self.first_response_at:
+            return self.response_due_at
+        return self.resolution_due_at
+
+    @property
+    def sla_label(self):
+        return {"sem": "Sem SLA", "cumprido": "SLA cumprido", "violado": "SLA violado",
+                "pausado": "SLA pausado", "risco": "SLA em risco", "ok": "No prazo"}[self.sla_state]
+
+    @property
+    def overdue(self):
+        if self.deleted_at or not self.is_open:
+            return False
+        if self.due_date:  # prazo combinado manda sobre o SLA calculado
+            return self.due_date < timezone.localdate()
+        return self.sla_state == "violado"
+
 
 class Message(models.Model):
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     text = models.TextField(max_length=10000)
+    internal = models.BooleanField("nota interna", default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -98,12 +170,76 @@ class Message(models.Model):
 
 class Event(models.Model):
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="events")
-    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    # Sem autor = ação automática do sistema (SLA, tarefas semanais).
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     text = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["created_at", "pk"]
+
+
+class StatusChange(models.Model):
+    """Histórico estruturado: permite medir tempo por status e pausas."""
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="status_changes")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    from_status = models.CharField(max_length=12)
+    to_status = models.CharField(max_length=12)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+
+class SLAPolicy(models.Model):
+    priority = models.CharField("prioridade", max_length=10, choices=Ticket.Urgency.choices, unique=True)
+    response_minutes = models.PositiveIntegerField("primeira resposta (minutos úteis)")
+    resolution_minutes = models.PositiveIntegerField("resolução (minutos úteis)")
+
+    class Meta:
+        verbose_name = "política de SLA"
+        verbose_name_plural = "políticas de SLA"
+
+    def __str__(self):
+        return f"{self.get_priority_display()}: resposta {self.response_minutes} min, resolução {self.resolution_minutes} min"
+
+
+class Holiday(models.Model):
+    date = models.DateField("data", unique=True)
+    name = models.CharField("nome", max_length=100)
+
+    class Meta:
+        ordering = ["date"]
+        verbose_name = "feriado"
+
+    def __str__(self):
+        return f"{self.date:%d/%m/%Y} — {self.name}"
+
+
+class RecurringTask(models.Model):
+    """Modelo de tarefa que gera um ticket novo toda segunda-feira."""
+    description = models.TextField("descrição", max_length=10000)
+    category = models.CharField("categoria", max_length=20, choices=Ticket.Category.choices)
+    subcategory = models.CharField("subcategoria", max_length=30, choices=Ticket.Subcategory.choices,
+                                   blank=True, default="")
+    urgency = models.CharField("prioridade", max_length=10, choices=Ticket.Urgency.choices,
+                               default=Ticket.Urgency.MEDIUM)
+    all_machines = models.BooleanField(default=False)
+    machines = models.ManyToManyField(Machine, blank=True)
+    responsible = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="recurring_assignments", verbose_name="responsável")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   related_name="recurring_created")
+    active = models.BooleanField("ativa", default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["description"]
+        verbose_name = "tarefa semanal"
+        verbose_name_plural = "tarefas semanais"
+
+    def __str__(self):
+        return self.description[:60]
 
 
 class SpreadsheetImport(models.Model):

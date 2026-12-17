@@ -17,6 +17,7 @@
             <a class="btn nav-button" {% if request.resolver_match.url_name == 'dashboard' %}aria-current="page"{% endif %} href="{% url 'dashboard' %}">Dashboard</a>
             <a class="btn nav-button" {% if request.resolver_match.url_name == 'support_list' %}aria-current="page"{% endif %} href="{% url 'support_list' %}">Suporte</a>
             <a class="btn nav-button" {% if request.resolver_match.url_name == 'task_list' %}aria-current="page"{% endif %} href="{% url 'task_list' %}">Tarefas</a>
+            {% if is_technician %}<a class="btn nav-button" {% if request.resolver_match.url_name == 'weekly_tasks' %}aria-current="page"{% endif %} href="{% url 'weekly_tasks' %}">Tarefas semanais</a>{% endif %}
             <a class="btn nav-button" {% if request.resolver_match.url_name == 'help' %}aria-current="page"{% endif %} href="{% url 'help' %}">Ajuda</a>
             <a class="btn nav-button" {% if request.resolver_match.url_name == 'password_change' %}aria-current="page"{% endif %} href="{% url 'password_change' %}">Trocar senha</a>
             {% if user.is_staff %}<a class="btn secondary" href="{% url 'admin:index' %}">Administração</a>{% endif %}

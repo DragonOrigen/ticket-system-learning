@@ -25,7 +25,7 @@ class SubcategoryTests(TestCase):
         self.assertEqual(response.status_code, 302)
         ticket.refresh_from_db()
         self.assertEqual(ticket.subcategory, 'teclados')
-        self.assertTrue(ticket.events.filter(text__contains='subcategory: fones → teclados').exists())
+        self.assertTrue(ticket.events.filter(text__contains='Subcategoria: fones → teclados').exists())
         self.assertContains(self.client.get(f'/tickets/{ticket.pk}/'), 'Subcategoria: Teclados')
         self.assertContains(self.client.get('/dashboard/'), '<dt>Subcategoria</dt><dd>Teclados</dd>', html=True)
 
